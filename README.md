@@ -6,6 +6,8 @@
 
 Bark is a minimal NIP-07 browser extension that signs Nostr events through a remote signer via NIP-46. No keys in the browser. No accounts. No bloat.
 
+**Needs:** A Chromium, Firefox or Safari browser and a NIP-46 remote signer reached over Nostr relays. No keys in the browser. No money, no Lightning.
+
 ## What it does
 
 - **Signs Nostr events** via NIP-46 remote signing (NIP-07 interface for web apps)

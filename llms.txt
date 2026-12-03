@@ -4,6 +4,8 @@
 > NIP-07 (`window.nostr`) and bridges all signing to a remote NIP-46 signer.
 > No keys in the browser.
 
+Needs: A Chromium, Firefox or Safari browser and a NIP-46 remote signer reached over Nostr relays. No keys in the browser. No money, no Lightning.
+
 ## ForgeSworn ecosystem
 
 - [ForgeSworn library guide](https://forgesworn.dev/llms.txt): Find related libraries, tools and integration guides by task and runtime.
