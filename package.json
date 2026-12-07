@@ -47,11 +47,11 @@
     "node": ">=22 <25"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "axe-core": "^4.14.1",
     "esbuild": "^0.28.2",
     "vitest": "^5.1.2",
-    "ws": "^8.23.0"
+    "ws": "^8.23.1"
   },
   "dependencies": {
     "@forgesworn/qr": "0.3.16",
