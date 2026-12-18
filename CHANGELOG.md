@@ -4,6 +4,8 @@ All notable changes to Bark are documented here.
 
 ## [Unreleased]
 
+## [1.3.20] - 2026-12-18
+
 ### Fixed
 
 - Opening Bark on a previously enabled Chromium site reconnects the current
