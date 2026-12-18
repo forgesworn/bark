@@ -237,12 +237,17 @@ Bark connects to the relay, finds your Heartwood device, and shows:
 
 ## Step 10: Test it
 
-1. Go to [snort.social](https://snort.social) (or any Nostr web app)
-2. Click "Login" → "Use Extension (NIP-07)"
-3. Snort calls `window.nostr.getPublicKey()` → Bark returns your pubkey
-4. Write a note and post it
-5. Bark auto-signs the kind 1 event (no popup — it's in the "allow" policy)
-6. If you try to update your profile (kind 0), Bark shows an approval popup
+1. Open a Nostr web app such as [snort.social](https://snort.social).
+2. If the app cannot find your extension in Chrome, open Bark on that tab.
+   Choose **Enable** if offered. Opening Bark reconnects a previously enabled
+   site in a fresh tab. Keep the page open.
+3. If Privacy mode hides Bark, open **Signing Policies → Site rules** and
+   add the site with **Ask**.
+4. Return to the app and choose **Browser extension**. Check the site address
+   in Bark. **Allow Once** approves just that request. The app may ask to
+   see your public key and then ask you to sign in.
+5. Try posting a note. Unless your rules already allow this, Bark asks you
+   to review the signing request.
 
 **What you should see in the bridge terminal:**
 ```
@@ -260,8 +265,9 @@ Bark has configurable signing policies. Click the Bark popup → expand
 **"Signing Policies"** to see and edit rules.
 
 **Defaults:**
-- Everything auto-signs except kind 0 (profile), kind 3 (contacts), and
-  kind 10002 (relay list) — those show an approval popup
+- New sites need approval. **Trust Site** allows routine future requests
+  including signing, encryption and decryption. Kind 0 (profile), kind 3
+  (contacts) and kind 10002 (relay list) still ask by default.
 - You can add custom kind protections (e.g. kind 30023 for long-form articles)
 - You can add per-site rules: trust specific sites, block others
 

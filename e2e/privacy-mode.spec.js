@@ -84,6 +84,26 @@ test('hides window.nostr from unlisted origins when privacy mode is on', async (
   })
 })
 
+test('adding and removing an Ask rule updates the same open page in privacy mode', async ({ context, extensionId }) => {
+  await withTestPage(async url => {
+    const origin = new URL(url).origin
+    await seedStorage(context, extensionId, { privacy: { enabled: true }, policies: DEFAULT_POLICIES })
+    const page = await context.newPage()
+    await page.goto(url)
+    await page.evaluate(() => { window.originalDocument = document })
+    await expect.poll(() => page.evaluate(() => typeof window.nostr)).toBe('undefined')
+    const settings = await context.newPage()
+    await settings.goto(diagnosticUrl(extensionId))
+    const setRules = siteRules => settings.evaluate(policies => chrome.storage.local.set({ policies }),
+      { ...DEFAULT_POLICIES, siteRules })
+    await setRules({ [origin]: { signEvent: 'ask' } })
+    await expect.poll(() => page.evaluate(() => typeof window.nostr?.signEvent)).toBe('function')
+    await setRules({})
+    await expect.poll(() => page.evaluate(() => typeof window.nostr)).toBe('undefined')
+    expect(await page.evaluate(() => document === window.originalDocument)).toBe(true)
+  })
+})
+
 test('exposes window.nostr to whitelisted origins when privacy mode is on', async ({ context, extensionId }) => {
   await withTestPage(async (url) => {
     const origin = new URL(url).origin

@@ -132,6 +132,9 @@
   "enableOnSite": { "message": "Enable", "description": "Button enabling Bark on the current site." },
   "disableOnSite": { "message": "Disable", "description": "Button disabling Bark on the current site." },
   "reloadHint": { "message": "Reload the page if it was already open." },
+  "siteCardSignIn": { "message": "Return to the page and choose Browser extension to sign in." },
+  "siteCardHidden": { "message": "Privacy mode hides Bark here" },
+  "siteCardAsk": { "message": "To review requests, choose Ask for this site under Signing Policies → Site rules." },
   "siteCardTabOnly": { "message": "Active on this page. Bark switches off when you leave this site." },
   "sitePermissionDeclined": { "message": "Permission was declined." },
 

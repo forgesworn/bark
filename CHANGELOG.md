@@ -4,6 +4,12 @@ All notable changes to Bark are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Opening Bark on a previously enabled Chromium site reconnects the current
+  tab without a reload. The popup explains how to sign in or add an Ask rule
+  when Privacy mode hides Bark. Changing site rules updates the open page.
+
 ## [1.3.19] - 2026-11-15
 
 ### Changed

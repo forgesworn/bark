@@ -11,6 +11,7 @@ import { bytesToHex, hexToBytes } from 'nostr-tools/utils'
 import {
   buildTrustedSiteRule,
   evaluatePolicy,
+  isOriginExposed,
   DEFAULT_POLICIES,
   normalisePolicies,
 } from './policy.js'
@@ -1165,10 +1166,9 @@ export function isValidBunkerUri(value) {
 // The Chromium manifest deliberately avoids broad host matches — a CWS
 // in-depth-review trigger. Content scripts are baked in for a curated list
 // of Nostr clients plus localhost; every other site is enabled at runtime:
-// the popup requests an optional host grant for the one origin, then the
-// scripts are registered dynamically (persisting across sessions) and
-// injected into the requesting tab immediately via activeTab. Firefox and
-// Safari builds keep broad static matches, so none of this runs there.
+// Enable registers both scripts for the origin. Opening the action grants
+// activeTab for the current tab, including on a later visit to a registered
+// site. Firefox and Safari builds keep broad static matches.
 // ---------------------------------------------------------------------------
 
 /** Convert an http(s) origin into the match pattern covering it, or null. */
@@ -1263,15 +1263,17 @@ async function registerSiteScripts(origin) {
 async function enableSite(origin, tabId) {
   if (!supportsDynamicSites()) throw new Error('Per-site enablement is not available on this browser.')
   if (!originToMatchPattern(origin)) throw new Error('Only http(s) sites can be enabled.')
+  if (typeof tabId === 'number') {
+    const tab = await chrome.tabs.get(tabId)
+    if (!tab.url || new URL(tab.url).origin !== origin) throw new Error('Invalid request origin.')
+  }
 
-  // Persistent registration needs a granted host permission for the origin.
-  // The Chromium manifest declares no optional host permissions (they count
-  // towards the CWS in-depth-review trigger), so this normally fails there
-  // and we fall back to a tab-scoped activeTab injection instead.
-  let mode = 'persistent'
+  // Chrome can remember a registration even when only activeTab grants
+  // access. An existing registration does not imply a live page bridge.
+  let mode = 'registered'
   if (originCoveredByPatterns(origin, manifestMatchPatterns())) {
     mode = 'built-in'
-  } else {
+  } else if ((await registeredSiteScripts(origin)).length !== siteScriptIds(origin).length) {
     try {
       await registerSiteScripts(origin)
       const { enabledSites = [] } = await chrome.storage.local.get('enabledSites')
@@ -1286,8 +1288,15 @@ async function enableSite(origin, tabId) {
   // Make the current page work without a reload. activeTab covers the tab
   // the user invoked the popup on regardless of host grants.
   if (typeof tabId === 'number') {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['content-script.js'] })
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['provider.js'], world: 'MAIN' })
+    // With sequential, on-demand injection a privacy retraction can arrive
+    // before provider.js has loaded. Do not install it at all while hidden.
+    const { privacy, policies } = await chrome.storage.local.get(['privacy', 'policies'])
+    if (!isOriginExposed(policies, privacy?.enabled, origin)) return 'hidden'
+    const [bridge] = await chrome.scripting.executeScript({ target: { tabId }, files: ['content-script.js'] })
+    // A navigation between the two injections must not leave a provider
+    // without a bridge in a different document.
+    const target = bridge?.documentId ? { tabId, documentIds: [bridge.documentId] } : { tabId }
+    await chrome.scripting.executeScript({ target, files: ['provider.js'], world: 'MAIN' })
   } else if (mode === 'tab') {
     throw new Error('Open the site tab and try again.')
   }

@@ -74,6 +74,21 @@ function waitingProvider() {
   return { window, timers, schedule, clear, message }
 }
 
+it('restores a hidden provider only for the same bridge and preserves another signer', () => {
+  const { window, message } = waitingProvider()
+  const api = window.nostr
+  message({ type: 'bark-expose', exposed: false, token: 'original' })
+  message({ type: 'bark-bridge-ready', token: 'unrelated' })
+  expect(window.nostr).toBeUndefined()
+  message({ type: 'bark-bridge-ready', token: 'original' })
+  expect(window.nostr).toBe(api)
+  message({ type: 'bark-expose', exposed: false, token: 'original' })
+  const other = { signEvent: vi.fn() }
+  window.nostr = other
+  message({ type: 'bark-bridge-ready', token: 'original' })
+  expect(window.nostr).toBe(other)
+})
+
 it('reserves a longer approval review without settling the request or allowing repeated extensions', async () => {
   const { window, timers, schedule, message } = waitingProvider()
   const request = window.nostr.getPublicKey()

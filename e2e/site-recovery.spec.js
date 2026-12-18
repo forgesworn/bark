@@ -1,8 +1,9 @@
 import { test, expect } from './extension.fixture.js'
 import { fileURLToPath } from 'node:url'
-import { callNostr, runtimeMessage, seedDeterministicSigner, withDeterministicNip46Signer } from './nip46-test-helpers.js'
+import { verifyEvent } from 'nostr-tools/pure'
+import { callNostr, readExtensionStorage, runtimeMessage, seedDeterministicSigner, withDeterministicNip46Signer } from './nip46-test-helpers.js'
 
-async function v4vPage(context, origin) {
+async function sitePage(context, origin) {
   // A disposable page at the real host exercises manifest matching without
   // accessing an account or using a real signer.
   await context.route(`${origin}/**`, route => route.fulfill({
@@ -44,7 +45,7 @@ for (const origin of ['https://v4v.com', 'https://www.v4v.com']) {
   test(`provides NIP-07 before ${origin} runs its first script`, async ({ context, extensionId }) => {
     await withDeterministicNip46Signer(async remote => {
       await seedDeterministicSigner({ context, extensionId, origin, bunkerUri: remote.bunkerUri })
-      const page = await v4vPage(context, origin)
+      const page = await sitePage(context, origin)
       expect(await page.evaluate(() => window.initialProvider)).toBe('function')
       expect(await callNostr(page, 'getPublicKey')).toBe(remote.pubkey)
       await runtimeMessage(context, extensionId, { type: 'bark-reset' })
@@ -52,11 +53,83 @@ for (const origin of ['https://v4v.com', 'https://www.v4v.com']) {
   })
 }
 
+test('an unlisted site signs in after Enable and reconnects in a new tab without a reload', async ({ context, extensionId }) => {
+  await withDeterministicNip46Signer(async remote => {
+    const origin = 'https://sign-in.example'
+    await seedDeterministicSigner({ context, extensionId, origin, bunkerUri: remote.bunkerUri, trustedOrigin: false })
+    const page = await sitePage(context, origin)
+    expect(await page.evaluate(() => window.initialProvider)).toBe('undefined')
+    const marker = await page.evaluate(() => window.documentMarker)
+    const popup = await openToolbar(context, extensionId, page)
+    await popup.getByRole('button', { name: 'Enable', exact: true }).click()
+    await expect.poll(() => page.evaluate(() => typeof window.nostr?.signEvent)).toBe('function')
+    await expect(popup.locator('#site-card-hint')).toContainText('Browser extension')
+    await popup.close()
+    expect(await page.evaluate(() => window.documentMarker)).toBe(marker)
+    const event = {
+      kind: 27235, created_at: Math.floor(Date.now() / 1000), content: '',
+      tags: [['u', `${origin}/-/signin?n=${'ab'.repeat(16)}`], ['method', 'POST']],
+    }
+    // A newly paired signer can also receive a separate kind 22242 health check.
+    const signIns = () => remote.requests.filter(r => r.method === 'sign_event' && JSON.parse(r.params[0]).kind === event.kind)
+    const approval = context.waitForEvent('page', p => p.url().includes('/approve.html'))
+    const signed = callNostr(page, 'signEvent', event)
+    const prompt = await approval
+    await expect(prompt.locator('#origin-text')).toContainText(origin)
+    await expect(prompt.getByRole('button', { name: 'Trust Site' })).toBeVisible()
+    expect(signIns()).toHaveLength(0)
+    await prompt.getByRole('button', { name: 'Allow Once' }).click()
+    const result = await signed
+    expect(result).toMatchObject({ ...event, pubkey: remote.pubkey })
+    expect(verifyEvent(result)).toBe(true)
+    expect(signIns()).toHaveLength(1)
+    expect((await readExtensionStorage(context, extensionId, 'policies')).policies.siteRules).toEqual({})
+    await page.close()
+    // The registration survives but the activeTab grant belonged to the
+    // closed tab. Reopening Bark must activate the new page immediately.
+    const nextPage = await context.newPage()
+    await nextPage.goto(origin)
+    expect(await nextPage.evaluate(() => window.initialProvider)).toBe('undefined')
+    const nextMarker = await nextPage.evaluate(() => window.documentMarker)
+    const again = await openToolbar(context, extensionId, nextPage)
+    await expect(again.locator('#site-card-state')).toHaveText('Bark is on for this site')
+    await again.close()
+    await expect.poll(() => nextPage.evaluate(() => typeof window.nostr?.signEvent)).toBe('function')
+    expect(await nextPage.evaluate(() => window.documentMarker)).toBe(nextMarker)
+    expect(signIns()).toHaveLength(1)
+    await runtimeMessage(context, extensionId, { type: 'bark-reset' })
+  })
+})
+
+test('Enable respects privacy mode until the user adds an Ask rule in the popup', async ({ context, extensionId }) => {
+  await withDeterministicNip46Signer(async remote => {
+    const origin = 'https://private.example'
+    await seedDeterministicSigner({ context, extensionId, origin, bunkerUri: remote.bunkerUri, trustedOrigin: false })
+    await context.serviceWorkers().at(-1).evaluate(() => chrome.storage.local.set({ privacy: { enabled: true } }))
+    const page = await sitePage(context, origin)
+    const popup = await openToolbar(context, extensionId, page)
+    await popup.getByRole('button', { name: 'Enable', exact: true }).click()
+    await expect(popup.locator('#site-card-hint')).toContainText('Ask')
+    expect(await page.evaluate(() => typeof window.nostr)).toBe('undefined')
+    await popup.locator('#policy-toggle').click()
+    await popup.locator('#add-site-input').fill(origin)
+    await popup.locator('#add-site-action').selectOption('ask')
+    await popup.locator('#add-site-btn').click()
+    await expect(popup.locator('#site-card-hint')).toContainText('Browser extension')
+    await popup.close()
+    const approval = context.waitForEvent('page', p => p.url().includes('/approve.html'))
+    const key = callNostr(page, 'getPublicKey')
+    await (await approval).getByRole('button', { name: 'Allow Once' }).click()
+    expect(await key).toBe(remote.pubkey)
+    await runtimeMessage(context, extensionId, { type: 'bark-reset' })
+  })
+})
+
 test('repeated bridge restoration signs once and preserves the current page and provider', async ({ context, extensionId }) => {
   await withDeterministicNip46Signer(async remote => {
     const origin = 'https://v4v.com'
     await seedDeterministicSigner({ context, extensionId, origin, bunkerUri: remote.bunkerUri })
-    const page = await v4vPage(context, origin)
+    const page = await sitePage(context, origin)
     const marker = await page.evaluate(() => { window.originalProvider = window.nostr; return window.documentMarker })
     for (let i = 0; i < 3; i++) {
       const popup = await openToolbar(context, extensionId, page)
@@ -75,7 +148,7 @@ test('restores an updated extension on an open v4v page without reloading the do
   await withDeterministicNip46Signer(async remote => {
     const origin = 'https://v4v.com'
     await seedDeterministicSigner({ context, extensionId, origin, bunkerUri: remote.bunkerUri })
-    const page = await v4vPage(context, origin)
+    const page = await sitePage(context, origin)
     expect(await callNostr(page, 'getPublicKey')).toBe(remote.pubkey)
     const marker = await page.evaluate(() => { window.originalProvider = window.nostr; return window.documentMarker })
     const browserCdp = await context.browser().newBrowserCDPSession()
@@ -99,7 +172,7 @@ test('enables an http website in the current tab without requiring a secure cont
   await withDeterministicNip46Signer(async remote => {
     const origin = 'http://bark-http-recovery.test'
     await seedDeterministicSigner({ context, extensionId, origin, bunkerUri: remote.bunkerUri })
-    const page = await v4vPage(context, origin)
+    const page = await sitePage(context, origin)
     expect(await page.evaluate(() => window.initialProvider)).toBe('undefined')
     expect(await page.evaluate(() => window.isSecureContext)).toBe(false)
     const marker = await page.evaluate(() => window.documentMarker)
