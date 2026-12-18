@@ -24,8 +24,8 @@ function manifestForTarget() {
 
   // The Chromium manifest avoids broad host matches (a CWS in-depth review
   // trigger): content scripts run on a curated list of Nostr clients plus
-  // localhost, and any other site is enabled at runtime via activeTab +
-  // optional host grant + dynamic registration. AMO and Safari have no such
+  // localhost, and any other site is enabled at runtime via activeTab and
+  // dynamic registration. AMO and Safari have no such
   // review trigger, so those targets keep the simpler broad injection and
   // need neither scripting nor activeTab.
   const BROAD_MATCHES = ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*']

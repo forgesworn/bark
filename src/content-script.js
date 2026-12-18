@@ -220,32 +220,47 @@ import { t } from './i18n.js'
   // forward the request (and pop an approval window) on an origin the user has
   // hidden. The request handler awaits this instead, so early requests queue
   // until the verdict is known rather than racing it.
-  async function applyExposure() {
-    let exposed = true
+  async function readExposure() {
     try {
       const { privacy, policies } = await storageGet(['privacy', 'policies'])
-      exposed = isOriginExposed(policies, Boolean(privacy?.enabled), window.location.origin)
-    } catch { /* fail open */ }
-    if (disposed) return false
-    if (INJECT_PROVIDER) {
-      if (!exposed) return exposed
-      const script = document.createElement('script')
-      script.src = runtimeGetURL('provider.js')
-      script.onload = () => script.remove()
-      ;(document.head || document.documentElement).appendChild(script)
-    } else if (!exposed) {
-      window.postMessage({ type: 'bark-expose', exposed: false }, window.location.origin)
-    }
-    return exposed
+      return isOriginExposed(policies, Boolean(privacy?.enabled), window.location.origin)
+    } catch { return true }
   }
 
-  const exposureVerdict = applyExposure()
+  // An Ask rule can make the signer available while the sign-in page is
+  // still open. Replace the pending verdict immediately on a policy change,
+  // and ignore out-of-order reads and changes that only affect other sites.
+  let exposureVerdict
+  let lastExposure
+  function refreshExposure() {
+    const verdict = readExposure()
+    exposureVerdict = verdict
+    verdict.then(exposed => {
+      if (disposed || verdict !== exposureVerdict || exposed === lastExposure) return
+      lastExposure = exposed
+      if (INJECT_PROVIDER && exposed) {
+        const script = document.createElement('script')
+        script.src = runtimeGetURL('provider.js')
+        script.onload = () => script.remove()
+        ;(document.head || document.documentElement).appendChild(script)
+      } else if (!exposed) {
+        window.postMessage({ type: 'bark-expose', exposed: false, token: bridgeToken }, window.location.origin)
+      }
+      announceBridge(exposed)
+    })
+  }
+
+  function onStorageChanged(changes, area) {
+    if (area === 'local' && (changes.privacy || changes.policies)) refreshExposure()
+  }
+  extensionApi.storage.onChanged.addListener(onStorageChanged)
+  refreshExposure()
+
   function announceBridge(exposed) {
     if (exposed && !disposed) {
       window.postMessage({ type: 'bark-bridge-ready', token: bridgeToken }, window.location.origin)
     }
   }
-  exposureVerdict.then(announceBridge)
 
   const DEBUG = false
   function debug(...args) {
@@ -320,7 +335,8 @@ import { t } from './i18n.js'
     if (event.source !== window) return
     if (event.origin !== window.location.origin) return
     if (event.data?.type === 'bark-bridge-query') {
-      announceBridge(await exposureVerdict)
+      const verdict = exposureVerdict
+      announceBridge(await verdict && verdict === exposureVerdict)
       return
     }
     if (event.data?.type !== 'bark-request') return
@@ -338,7 +354,8 @@ import { t } from './i18n.js'
     // reading a flag that may not be set yet) is what makes a request arriving
     // in the first milliseconds after document_start subject to the same check
     // as every later one.
-    if (!(await exposureVerdict)) return
+    const verdict = exposureVerdict
+    if (!(await verdict) || verdict !== exposureVerdict || disposed) return
 
     debug('[bark:content] → bg', method, 'id=' + id)
 
@@ -388,6 +405,7 @@ import { t } from './i18n.js'
     dispose() {
       disposed = true
       window.removeEventListener('message', onPageRequest)
+      try { extensionApi.storage.onChanged.removeListener(onStorageChanged) } catch { /* invalidated */ }
       try { extensionApi.runtime.onMessage?.removeListener(onRuntimeMessage) } catch { /* invalidated */ }
       approvalNoticeHost?.remove()
     },

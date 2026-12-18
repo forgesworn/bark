@@ -127,6 +127,13 @@ That keeps the boundary clean:
 
 ## Site trust and approvals
 
+If a Chromium site cannot find a browser signer, open Bark from the toolbar
+on that tab. Choose **Enable** if shown. On a later visit you may need to
+open Bark again to give it access to the new tab. In **Privacy mode**, add
+the site with **Ask** under **Signing Policies → Site rules**. Return to
+the page and choose **Browser extension**. Enabling the site gives it access
+to the sign-in prompt. You still decide which requests to approve.
+
 Bark asks before sharing identity, signing, or encrypting/decrypting for an
 unknown site. Approvals show the signing identity with an expandable full public
 key, literal note/article/reaction content, and the complete event including its

@@ -3,7 +3,7 @@
 import { sendRuntimeMessageWithDeadline, isSignerRefusal } from './runtime-message.js'
 import { nip19 } from 'nostr-tools'
 import { renderQrSvg } from './qr-svg.js'
-import { DEFAULT_POLICIES, nextPolicyAction, normalisePolicies, TRUSTED_SITE_METHODS } from './policy.js'
+import { DEFAULT_POLICIES, isOriginExposed, nextPolicyAction, normalisePolicies, TRUSTED_SITE_METHODS } from './policy.js'
 import { localiseDocument, t } from './i18n.js'
 import { rememberFocus } from './accessibility.js'
 import { normaliseApprovalTimeout } from './approval-timing.js'
@@ -178,21 +178,6 @@ function queryActiveTab() {
   return Promise.resolve(null)
 }
 
-function requestOriginPermission(pattern) {
-  if (callbackApi?.permissions?.request) {
-    return new Promise((resolve) => {
-      callbackApi.permissions.request({ origins: [pattern] }, (granted) => {
-        void callbackApi.runtime.lastError // swallow "user gesture" errors
-        resolve(Boolean(granted))
-      })
-    })
-  }
-  if (promiseApi?.permissions?.request) {
-    return promiseApi.permissions.request({ origins: [pattern] }).catch(() => false)
-  }
-  return Promise.resolve(false)
-}
-
 async function initSiteCard() {
   if (!siteCard) return
   const tab = await queryActiveTab()
@@ -204,55 +189,59 @@ async function initSiteCard() {
   if (!origin) return
 
   const status = await sendRuntimeMessage({ type: 'bark-site-status', origin }).catch(() => null)
-  if (!status?.supported) return
-  if (status.builtIn) {
-    // Opening the action grants activeTab. Restore the bridge on tabs loaded
-    // before Bark was installed/updated, while keeping the site's existing API.
-    if (callbackApi?.scripting && typeof tab?.id === 'number') {
-      await sendRuntimeMessage({ type: 'bark-site-enable', origin, tabId: tab.id }).catch(() => {})
-    }
-    return
+  if (!status?.supported || !callbackApi?.scripting || typeof tab.id !== 'number') return
+
+  // Opening Bark grants activeTab in this tab. Chrome can remember an
+  // enabled site without running its scripts in a fresh tab.
+  let mode = 'off'
+  const renderState = next => {
+    mode = next
+    const enabled = mode !== 'off'
+    const hidden = mode === 'hidden'
+    siteCard.style.display = status.builtIn && !hidden ? 'none' : ''
+    siteCardHost.textContent = new URL(origin).host
+    siteCardState.textContent = hidden ? t('siteCardHidden') : mode === 'tab' ? t('siteCardTabOnly')
+      : enabled ? t('siteCardOn') : t('siteCardOff')
+    siteCardHint.textContent = hidden ? t('siteCardAsk') : t('siteCardSignIn')
+    siteCardHint.style.display = enabled ? '' : 'none'
+    siteCardBtn.style.display = status.builtIn || mode === 'tab' ? 'none' : ''
+    siteCardBtn.textContent = enabled ? t('disableOnSite') : t('enableOnSite')
   }
 
-  const renderState = (enabled) => {
-    siteCard.style.display = ''
-    siteCardHost.textContent = new URL(origin).hostname
-    siteCardState.textContent = enabled ? t('siteCardOn') : t('siteCardOff')
-    siteCardBtn.style.display = ''
-    siteCardBtn.textContent = enabled ? t('disableOnSite') : t('enableOnSite')
-    siteCardBtn.onclick = async () => {
-      siteCardBtn.disabled = true
-      try {
-        if (enabled) {
-          await sendRuntimeMessage({ type: 'bark-site-disable', origin })
-          siteCardHint.style.display = 'none'
-          renderState(false)
-        } else {
-          // Best effort: a grant makes the enable persist across visits on
-          // builds that declare optional host permissions (Firefox). The
-          // Chromium build declares none, so this resolves false and the
-          // background falls back to a tab-scoped activeTab injection.
-          await requestOriginPermission(`${origin}/*`)
-          const resp = await sendRuntimeMessage({ type: 'bark-site-enable', origin, tabId: tab?.id })
-          if (resp?.error) {
-            showError(resp.error)
-            return
-          }
-          if (resp.mode === 'tab') {
-            siteCardState.textContent = t('siteCardTabOnly')
-            siteCardBtn.style.display = 'none'
-            siteCardHint.style.display = 'none'
-          } else {
-            siteCardHint.style.display = ''
-            renderState(true)
-          }
-        }
-      } finally {
-        siteCardBtn.disabled = false
+  const activate = async () => {
+    const resp = await sendRuntimeMessage({ type: 'bark-site-enable', origin, tabId: tab.id })
+    if (!resp?.ok) throw new Error(resp?.error || t('sitePermissionDeclined'))
+    renderState(resp.mode)
+  }
+
+  siteCardBtn.onclick = async () => {
+    siteCardBtn.disabled = true
+    try {
+      if (mode !== 'off') {
+        const resp = await sendRuntimeMessage({ type: 'bark-site-disable', origin })
+        if (!resp?.ok) throw new Error(resp?.error || t('sitePermissionDeclined'))
+        renderState('off')
+      } else {
+        await activate()
       }
+    } catch (error) {
+      showError(error.message)
+    } finally {
+      siteCardBtn.disabled = false
     }
   }
-  renderState(Boolean(status.enabled))
+
+  // A Privacy mode change or an Ask rule can release a previously hidden
+  // tab. Refresh only on an exposure change, never on ordinary approvals.
+  callbackApi.storage.onChanged.addListener(async (changes, area) => {
+    if (area !== 'local' || mode === 'off' || !(changes.privacy || changes.policies)) return
+    const { privacy, policies } = await storageGet(['privacy', 'policies'])
+    const visible = isOriginExposed(policies, privacy?.enabled, origin)
+    if (visible && mode === 'hidden') await activate().catch(error => showError(error.message))
+    else if (!visible && mode !== 'off') renderState('hidden')
+  })
+  if (status.enabled) await activate().catch(error => showError(error.message))
+  else renderState('off')
 }
 
 initSiteCard()

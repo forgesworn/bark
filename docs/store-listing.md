@@ -76,7 +76,7 @@ Bark is the protective outer layer of Heartwood, the ForgeSworn open-source hard
 |---|---|
 | `storage` | Persists signer connection details (bunker URI, client auth key), site policies, enabled-site list, and connection health locally. Nothing leaves the machine except NIP-46 relay traffic to the user's own signer. |
 | `scripting` | Registers the NIP-07 provider content scripts for origins the user explicitly enables from the popup, and injects them into the invoking tab so the site works without a reload. Bark does not read page content; it adds only the standard NIP-07 interface and a temporary, request-triggered approval notice. |
-| `activeTab` | Lets the popup show which site the user is on so they can enable Bark for it. Covers immediate injection after they click Enable, and restoring Bark's bridge when they open the popup on a supported site after an update. No tab data is used beyond the origin shown to the user. |
+| `activeTab` | Lets the popup show the current site and activate Bark when the user clicks Enable. Opening Bark on a previously enabled site restores the signer in that tab, including after an update. Bark checks the tab's origin before activation. |
 | Content scripts (curated list) | Baked-in matches for Nostr web clients, v4v.com and localhost, so Bark works out of the box where most users need it. The Chromium manifest declares no host permissions at all, required or optional. |
 
 (Firefox and Safari builds additionally declare optional http/https host
@@ -102,7 +102,8 @@ patterns as host permissions. Paste this:
 > these sites need the window.nostr object injected before their scripts
 > run. For any other site, the user clicks Enable in the popup and
 > activeTab injects the same two scripts into that tab only, for that
-> visit only. The scripts do not read page content. They expose the
+> visit only. Opening Bark again on a later visit reconnects that tab.
+> The scripts do not read page content. They expose the
 > standard NIP-07 interface and add a temporary Bark notice only while a
 > request from that site awaits user approval. They transmit nothing
 > except the user's own signing requests to their configured signer over

@@ -140,12 +140,18 @@ import { MAX_APPROVAL_WAIT_MS } from './approval-timing.js'
   // window — the content script awaits its exposure verdict before forwarding
   // anything, so a hidden origin gets no key material and no approval prompt
   // however early it asks.
+  // Only restore the API retracted by this bridge. A replacement bridge
+  // can install its own provider. The isolated script enforces access.
+  let hiddenBy
   window.addEventListener('message', (event) => {
     if (event.source !== window) return
     if (event.origin !== window.location.origin) return
-    if (event.data?.type !== 'bark-expose') return
-    if (event.data.exposed === false && window.nostr === nostrApi) {
+    if (event.data?.type === 'bark-expose' && event.data.exposed === false && window.nostr === nostrApi) {
+      hiddenBy = event.data.token
       delete window.nostr
+    } else if (event.data?.type === 'bark-bridge-ready' && hiddenBy && event.data.token === hiddenBy) {
+      hiddenBy = undefined
+      if (!window.nostr) window.nostr = nostrApi
     }
   })
 })()
