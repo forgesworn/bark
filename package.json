@@ -54,7 +54,7 @@
     "ws": "^8.23.2"
   },
   "dependencies": {
-    "@forgesworn/qr": "0.3.17",
+    "@forgesworn/qr": "0.3.22",
     "nostr-tools": "^2.24.1"
   }
 }
